@@ -19,6 +19,9 @@ public:
 	/** Reads database. If online set to true: Downloads and writes the database to file */
 	void request_config_database(bool online = false);
 
+	// True if the config database file is present on disk.
+	bool has_database() const;
+
 Q_SIGNALS:
 	void download_started();
 	void download_finished();

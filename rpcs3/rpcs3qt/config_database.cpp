@@ -58,6 +58,11 @@ std::optional<std::string> config_database::get_config(const std::string& title_
 	return read_json(content, false, title_id);
 }
 
+bool config_database::has_database() const
+{
+	return QFile::exists(m_filepath);
+}
+
 void config_database::request_config_database(bool online)
 {
 	if (!online)

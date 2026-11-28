@@ -197,6 +197,11 @@ bool game_compatibility::handle_json(const QByteArray& data, bool after_download
 	return true;
 }
 
+bool game_compatibility::has_database() const
+{
+	return QFile::exists(m_filepath);
+}
+
 void game_compatibility::RequestCompatibility(bool online)
 {
 	if (!online)

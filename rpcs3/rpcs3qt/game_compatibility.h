@@ -127,6 +127,9 @@ public:
 	/** Reads database. If online set to true: Downloads and writes the database to file */
 	void RequestCompatibility(bool online = false);
 
+	// True if the compatibility database file is present on disk.
+	bool has_database() const;
+
 	/** Returns the compatibility status for the requested title */
 	compat::status GetCompatibility(const std::string& title_id) const;
 

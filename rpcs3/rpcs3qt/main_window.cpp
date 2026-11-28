@@ -3735,6 +3735,29 @@ void main_window::CreateDockWindows()
 	m_mw->setContextMenuPolicy(Qt::PreventContextMenu);
 
 	m_game_list_frame = new game_list_frame(m_gui_settings, m_emu_settings, m_persistent_settings, m_mw);
+
+	// The Linux and macOS bundles ship without the compatibility/config databases, so a fresh
+	// copy runs with default settings until the emulator updates itself (#19406). Report the
+	// missing files so it is visible in the log; prompting the user to download them is a UI
+	// decision that is intentionally left out here.
+	{
+		QStringList missing_databases;
+
+		if (!m_game_list_frame->GetGameCompatibility()->has_database())
+		{
+			missing_databases << QStringLiteral("compat_database.dat");
+		}
+
+		if (!m_game_list_frame->GetConfigDatabase()->has_database())
+		{
+			missing_databases << QStringLiteral("config_database.dat");
+		}
+
+		if (!missing_databases.isEmpty())
+		{
+			gui_log.warning("Missing database file(s): %s. Compatibility information and per-game default settings are unavailable until they are downloaded.", missing_databases.join(", "));
+		}
+	}
 	m_debugger_frame = new debugger_frame(m_gui_settings, m_mw);
 	m_log_frame = new log_frame(m_gui_settings, m_mw);
 
