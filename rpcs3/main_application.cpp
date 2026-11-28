@@ -94,6 +94,13 @@ main_application::main_application()
 }
 
 /** Emu.Init() wrapper for user management */
+void log_firmware_version()
+{
+	const std::string firmware_version = utils::get_firmware_version();
+	const std::string firmware_string  = firmware_version.empty() ? "Missing Firmware" : ("Firmware version: " + firmware_version);
+	sys_log.always()("%s", firmware_string);
+}
+
 void main_application::InitializeEmulator(const std::string& user, bool show_gui, bool headless)
 {
 	Emu.SetHasGui(show_gui);
@@ -102,9 +109,7 @@ void main_application::InitializeEmulator(const std::string& user, bool show_gui
 	Emu.Init();
 
 	// Log Firmware Version after Emu was initialized
-	const std::string firmware_version = utils::get_firmware_version();
-	const std::string firmware_string  = firmware_version.empty() ? "Missing Firmware" : ("Firmware version: " + firmware_version);
-	sys_log.always()("%s", firmware_string);
+	log_firmware_version();
 
 	rpcs3::utils::configure_logs(Emu.IsStopped());
 }

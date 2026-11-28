@@ -70,6 +70,7 @@
 #include "Emu/VFS.h"
 #include "Emu/vfs_config.h"
 #include "Emu/System.h"
+#include "main_application.h"
 #include "Emu/system_utils.hpp"
 #include "Emu/system_config.h"
 #include "Emu/savestate_utils.hpp"
@@ -1765,6 +1766,10 @@ void main_window::HandlePupInstallation(main_window* mw, const QString& file_pat
 	if (progress == update_filenames.size())
 	{
 		gui_log.success("Successfully installed PS3 firmware version %s.", version_string);
+
+		// Also report it on the SYS channel, otherwise the log keeps the "Missing Firmware"
+		// line from startup for the rest of the session.
+		log_firmware_version();
 
 		if (mw)
 		{

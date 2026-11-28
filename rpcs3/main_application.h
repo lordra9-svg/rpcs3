@@ -8,6 +8,11 @@
 struct EmuCallbacks;
 class gs_frame;
 
+// Logs the installed firmware version (or "Missing Firmware") to sys_log.
+// Called at startup and again after a successful firmware install, so the log/TTY does not
+// keep showing a stale "Missing Firmware" line for the rest of the session.
+void log_firmware_version();
+
 class main_application
 {
 public:
