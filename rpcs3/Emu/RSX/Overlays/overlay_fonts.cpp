@@ -114,10 +114,35 @@ namespace rsx
 			result.lookup_font_dirs.push_back(g_cfg_vfs.get_dev_flash() + "data/font/");
 			result.lookup_font_dirs.push_back(g_cfg_vfs.get_dev_flash() + "data/font/SONY-CC/");
 
+			// Search the fonts shipped with RPCS3 (bin/fonts), using the same lookup chain as the
+			// overlay icons so installs, AppImages, bundles and local builds are all covered.
+#if !defined(_WIN32) && !defined(__APPLE__) && defined(DATADIR)
+			result.lookup_font_dirs.push_back(std::string(DATADIR) + "/fonts/");
+#endif
+			const auto add_bundled_font_dir = [&result](std::string dir)
+			{
+				if (dir.empty())
+				{
+					return;
+				}
+
+				if (dir.back() != '/')
+				{
+					dir += '/';
+				}
+
+				result.lookup_font_dirs.push_back(std::move(dir) + "fonts/");
+			};
+
+			add_bundled_font_dir(fs::get_resources_dir());
+			add_bundled_font_dir(fs::get_real_executable_dir());
+
 			switch (class_)
 			{
 			case language_class::default_:
 			{
+				// Prefer the bundled open font over OS-specific fonts.
+				result.font_names.emplace_back("DejaVuSans.ttf");
 				result.font_names.emplace_back("Arial.ttf");
 				result.font_names.emplace_back("arial.ttf");
 #ifdef __APPLE__
