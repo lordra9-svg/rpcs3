@@ -103,6 +103,44 @@ namespace rsx
 			}
 		}
 
+		// Font packages install their files into per-family subdirectories (for example
+		// /usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf), while the search below only tried
+		// <dir><name>. Walk a few levels before giving up, otherwise such fonts are invisible.
+		static std::string find_font_file(const std::string& dir, const std::string& file_name, int depth)
+		{
+			fs::dir directory(dir);
+
+			if (!directory)
+			{
+				return {};
+			}
+
+			for (const auto& entry : directory)
+			{
+				if (entry.name == "." || entry.name == ".." || !entry.is_directory)
+				{
+					continue;
+				}
+
+				const std::string subdir = dir + entry.name + "/";
+
+				if (fs::is_file(subdir + file_name))
+				{
+					return subdir + file_name;
+				}
+
+				if (depth > 1)
+				{
+					if (std::string found = find_font_file(subdir, file_name, depth - 1); !found.empty())
+					{
+						return found;
+					}
+				}
+			}
+
+			return {};
+		}
+
 		glyph_load_setup font::get_glyph_files(language_class class_) const
 		{
 			glyph_load_setup result;
@@ -132,6 +170,10 @@ namespace rsx
 				// Covers symbol blocks (e.g. U+2600-26FF Miscellaneous Symbols) that Arial and Tahoma lack.
 				result.font_names.emplace_back("seguisym.ttf");
 #else
+				// Search for the name rather than only for the distro-specific absolute paths below:
+				// packages install it into a per-family subdirectory (e.g. Fedora's
+				// /usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf), which the lookup now walks.
+				result.font_names.emplace_back("DejaVuSans.ttf");
 				result.font_names.emplace_back("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"); // ubuntu
 				result.font_names.emplace_back("/usr/share/fonts/TTF/DejaVuSans.ttf");             // arch
 #endif
@@ -247,8 +289,15 @@ namespace rsx
 
 				for (const auto& font_dir : fs_settings.lookup_font_dirs)
 				{
-					const std::string file_path = font_dir + file_name;
-					if (fs::is_file(file_path))
+					std::string file_path = font_dir + file_name;
+
+					if (!fs::is_file(file_path))
+					{
+						// Fall back to searching the subdirectories of the font dir
+						file_path = find_font_file(font_dir, file_name, 3);
+					}
+
+					if (!file_path.empty() && fs::is_file(file_path))
 					{
 						if (get_font(file_path))
 						{
