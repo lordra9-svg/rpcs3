@@ -212,20 +212,49 @@ TEST_P(DmuxPamfInvalidStream, Test)
 // Tests if invalid streams are handled correctly.
 // Each of these should fail a different check in process_next_pack()
 // (LLE doesn't actually check anything, it would just read random things in the SPU local store)
+namespace
+{
+	// Applies the given byte edits to a copy of a stream constant.
+	// Plain function instead of an inline consteval lambda: GCC 15.3.1 ICEs while
+	// constant-evaluating the lambda body inside GTest's Values() generator.
+	template <typename Stream>
+	std::array<u8, 0x800> patched(Stream stream, std::initializer_list<std::pair<u32, u32>> edits)
+	{
+		for (const auto& [offset, value] : edits)
+		{
+			stream[offset] = static_cast<u8>(value);
+		}
+
+		return stream;
+	}
+
+	// Zeroes the first `count` bytes of a copy of a stream constant.
+	template <typename Stream>
+	std::array<u8, 0x800> zeroed_prefix(Stream stream, u32 count)
+	{
+		for (u32 i = 0; i < count; i++)
+		{
+			stream[i] = 0;
+		}
+
+		return stream;
+	}
+}
+
 INSTANTIATE_TEST_SUITE_P(Instance, DmuxPamfInvalidStream, Values
 (
-	[]() consteval { auto pack = AVC_SINGLE_PACK_STREAM; pack[0xe] = 0x01; return pack; }(),                                                                  // Invalid code after pack header
-	[]() consteval { auto pack = AVC_SINGLE_PACK_STREAM; pack[0x12] = 0x07; pack[0x13] = 0xe7; return pack; }(),                                              // System header size too large
-	[]() consteval { auto pack = AVC_SINGLE_PACK_STREAM; pack[0x20] = 0x01; return pack; }(),                                                                 // Invalid code after system header
-	[]() consteval { auto pack = AVC_SINGLE_PACK_STREAM; pack[0x24] = 0x07; pack[0x25] = 0xd2; return pack; }(),                                              // Private stream 2 size too large
-	[]() consteval { auto pack = AVC_SINGLE_PACK_STREAM; pack[0x114] = 0x01; return pack; }(),                                                                // Invalid code after private stream 2
-	[]() consteval { auto pack = AVC_SINGLE_PACK_STREAM; pack[0x117] = 0xbe; return pack; }(),                                                                // Invalid stream type
-	[]() consteval { auto pack = AVC_SINGLE_PACK_STREAM; pack[0x119] = 0xe7; return pack; }(),                                                                // PES packet size too large
-	[]() consteval { auto pack = AVC_SINGLE_PACK_STREAM; pack[0x118] = 0x00; pack[0x119] = 0x03; pack[0x11c] = 0x00; return pack; }(),                        // PES packet header size too large
-	[]() consteval { auto pack = USER_DATA_SINGLE_PACK_STREAM; pack[0x118] = 0x00; pack[0x119] = 0x15; return pack; }(),                                      // User data stream too small
-	[]() consteval { auto pack = LPCM_SINGLE_PACK_STREAM; pack[0x118] = 0x00; pack[0x119] = 0x20; pack[0x12c] = 0x00; pack[0x12d] = 0x00; return pack; }(),   // LPCM stream too small
-	[]() consteval { auto pack = ATRACX_SINGLE_PACK_STREAM; pack[0x118] = 0x00; pack[0x119] = 0x13; pack[0x12c] = 0x00; pack[0x12d] = 0x00; return pack; }(), // Stream header too small
-	[]() consteval { auto pack = AVC_SINGLE_PACK_STREAM; pack[0x118] = 0x00; pack[0x119] = 0x03; pack[0x11c] = 0x00; return pack; }()                         // PES packet header size too large
+	patched(AVC_SINGLE_PACK_STREAM, { {0xe, 0x01} }),                                                                  // Invalid code after pack header
+	patched(AVC_SINGLE_PACK_STREAM, { {0x12, 0x07}, {0x13, 0xe7} }),                                              // System header size too large
+	patched(AVC_SINGLE_PACK_STREAM, { {0x20, 0x01} }),                                                                 // Invalid code after system header
+	patched(AVC_SINGLE_PACK_STREAM, { {0x24, 0x07}, {0x25, 0xd2} }),                                              // Private stream 2 size too large
+	patched(AVC_SINGLE_PACK_STREAM, { {0x114, 0x01} }),                                                                // Invalid code after private stream 2
+	patched(AVC_SINGLE_PACK_STREAM, { {0x117, 0xbe} }),                                                                // Invalid stream type
+	patched(AVC_SINGLE_PACK_STREAM, { {0x119, 0xe7} }),                                                                // PES packet size too large
+	patched(AVC_SINGLE_PACK_STREAM, { {0x118, 0x00}, {0x119, 0x03}, {0x11c, 0x00} }),                        // PES packet header size too large
+	patched(USER_DATA_SINGLE_PACK_STREAM, { {0x118, 0x00}, {0x119, 0x15} }),                                      // User data stream too small
+	patched(LPCM_SINGLE_PACK_STREAM, { {0x118, 0x00}, {0x119, 0x20}, {0x12c, 0x00}, {0x12d, 0x00} }),   // LPCM stream too small
+	patched(ATRACX_SINGLE_PACK_STREAM, { {0x118, 0x00}, {0x119, 0x13}, {0x12c, 0x00}, {0x12d, 0x00} }), // Stream header too small
+	patched(AVC_SINGLE_PACK_STREAM, { {0x118, 0x00}, {0x119, 0x03}, {0x11c, 0x00} })                         // PES packet header size too large
 ));
 
 // Since the "pack stuffing length" field only has a size of three bits, this can only occur if the stream is not a multiple of 0x800 bytes large.
@@ -506,7 +535,7 @@ TEST_F(DmuxPamfTest, ResetEsSingleAu)
 TEST_F(DmuxPamfTest, RawEs)
 {
 	// Zero out MPEG-PS related stuff from the stream, so that only the elementary stream remains
-	constexpr std::array<u8, 0x800> stream = []() consteval { auto pack = AVC_SINGLE_PACK_STREAM; std::fill_n(pack.begin(), 0x12a, 0); return pack; }();
+	const std::array<u8, 0x800> stream = zeroed_prefix(AVC_SINGLE_PACK_STREAM, 0x12a);
 
 	EXPECT_CALL(check_point, Call(0));
 	EXPECT_CALL(demuxer, on_au_found(0xe0, 0x00, 0, Sha1Is(AVC_SINGLE_PACK_EXPECTED_AU_1.data_sha1), std::numeric_limits<u64>::max(), std::numeric_limits<u64>::max(), false, _, _)).WillOnce(Return(true));
