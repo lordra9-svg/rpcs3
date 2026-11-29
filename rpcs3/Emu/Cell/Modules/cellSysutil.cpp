@@ -526,8 +526,27 @@ error_code cellSysutilGetSystemParamInt(CellSysutilParamId id, vm::ptr<s32> valu
 	switch (id)
 	{
 	case CELL_SYSUTIL_SYSTEMPARAM_ID_LANG:
-		*value = g_cfg.sys.language;
+	{
+		CellSysutilLang lang = g_cfg.sys.language;
+
+		// Languages introduced with firmware 4.00 are unknown to older titles, which then fall back
+		// to their own default (usually English). Hardware reports the closest pre-4.00 language
+		// instead, so a console set to Brazilian Portuguese still localises such titles to Portuguese.
+		if (g_ps3_process_info.sdk_ver != SYS_PROCESS_PARAM_SDK_VERSION_UNKNOWN && g_ps3_process_info.sdk_ver < 0x400000)
+		{
+			if (lang == CELL_SYSUTIL_LANG_PORTUGUESE_BR)
+			{
+				lang = CELL_SYSUTIL_LANG_PORTUGUESE_PT;
+			}
+			else if (lang == CELL_SYSUTIL_LANG_ENGLISH_GB)
+			{
+				lang = CELL_SYSUTIL_LANG_ENGLISH_US;
+			}
+		}
+
+		*value = lang;
 		break;
+	}
 
 	case CELL_SYSUTIL_SYSTEMPARAM_ID_ENTER_BUTTON_ASSIGN:
 		*value = static_cast<s32>(g_cfg.sys.enter_button_assignment.get());
