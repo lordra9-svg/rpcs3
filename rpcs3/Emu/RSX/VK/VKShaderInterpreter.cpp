@@ -197,6 +197,10 @@ namespace vk
 		// Initialize compiler properties
 		comp.properties.has_indexed_constants = true;
 
+		// init() reserves the conditional rendering predicate slot, so the decompiler must declare it too
+		// (Task() normally sets this, but the interpreter drives the decompiler directly).
+		comp.m_device_props.emulate_conditional_rendering = vk::emulate_conditional_rendering();
+
 		ParamType uniforms = { PF_PARAM_UNIFORM, "vec4" };
 		uniforms.items.emplace_back("vc[468]", -1);
 
