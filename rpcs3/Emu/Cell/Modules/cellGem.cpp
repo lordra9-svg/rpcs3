@@ -3452,8 +3452,26 @@ error_code cellGemGetInertialState(u32 gem_num, u32 state_flag, u64 timestamp, v
 		}
 		case move_handler::mouse:
 		case move_handler::raw_mouse:
+		{
 			mouse_input_to_pad(gem_num, inertial_state->pad.digitalbuttons, inertial_state->pad.analog_T);
+
+			// The mouse has no IMU. Convert the position-based acceleration tracking into an accelerometer
+			// signal so that shaking the mouse is visible to titles polling the inertial state (#7375).
+			// Note: the orientation-derived gyro stays zero; only linear motion is synthesized.
+			const ps_move_data& move_data = ::at32(g_fxo->get<gem_config>().fake_move_data, gem_num);
+			constexpr f32 mm_per_s2_per_g = 9806.65f; // 1 G in mm/s^2
+			constexpr f32 max_g = 4.0f;
+
+			for (u32 i = 0; i < 2; i++)
+			{
+				inertial_state->accelerometer[i] = std::clamp(move_data.accel_world[i] / mm_per_s2_per_g, -max_g, max_g);
+			}
+
+			// Keep gravity on the vertical axis
+			inertial_state->accelerometer[2] = 1.0f + std::clamp(move_data.accel_world[2] / mm_per_s2_per_g, -max_g, max_g);
+			inertial_state->temperature = 25;
 			break;
+		}
 #ifdef HAVE_LIBEVDEV
 		case move_handler::gun:
 			gun_input_to_pad(gem_num, inertial_state->pad.digitalbuttons, inertial_state->pad.analog_T);
