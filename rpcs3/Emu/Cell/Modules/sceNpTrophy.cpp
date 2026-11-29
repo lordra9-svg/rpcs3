@@ -719,6 +719,13 @@ error_code sceNpTrophyRegisterContext(ppu_thread& ppu, u32 context, u32 handle, 
 
 	ensure(tropusr->Load(trophyUsrPath, trophyConfPath).success);
 
+	// A game update can add trophies. Extend the installed user data to the updated config, keeping the
+	// unlock state of trophies that already existed (#14746).
+	if (!tropusr->Update(trophyUsrPath, trophyConfPath))
+	{
+		sceNpTrophy.error("sceNpTrophyRegisterContext(): Failed to update trophy data from '%s'", trophyConfPath);
+	}
+
 	if (g_cfg.net.psn_status == np_psn_status::psn_rpcn)
 	{
 		const SceNpCommunicationId ctx_comm_id = ctxt->comm_id;

@@ -82,6 +82,7 @@ class TROPUSRLoader
 	std::vector<TROPUSREntry6> m_table6;
 
 	[[nodiscard]] bool Generate(std::string_view filepath, std::string_view configpath);
+	[[nodiscard]] bool GenerateTables(std::string_view configpath);
 	[[nodiscard]] bool LoadHeader();
 	[[nodiscard]] bool LoadTableHeaders();
 	[[nodiscard]] bool LoadTables();
@@ -96,6 +97,16 @@ public:
 	};
 
 	[[nodiscard]] load_result Load(std::string_view filepath, std::string_view configpath);
+
+	// Rebuild the trophy tables from configpath, keeping the unlock state of trophies that already existed
+	// (matched by trophy id). Returns true if the data is up to date, including the no-change case.
+	[[nodiscard]] bool Update(std::string_view filepath, std::string_view configpath);
+
+	// Fills the trophy tables from a TROPCONF.SFM XML document (used by Generate/Update and by unit tests)
+	[[nodiscard]] bool GenerateTablesFromXml(std::string_view xml);
+
+	// Copies the unlock state and timestamps of matching trophy ids from old into fresh
+	static void MergeUnlockStates(const TROPUSRLoader& old, TROPUSRLoader& fresh);
 	[[nodiscard]] bool Save(std::string_view filepath);
 
 	[[nodiscard]] u32 GetTrophiesCount() const;

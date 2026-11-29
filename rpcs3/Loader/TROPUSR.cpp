@@ -162,6 +162,16 @@ bool TROPUSRLoader::Save(std::string_view filepath)
 
 bool TROPUSRLoader::Generate(std::string_view filepath, std::string_view configpath)
 {
+	if (!GenerateTables(configpath))
+	{
+		return false;
+	}
+
+	return Save(filepath);
+}
+
+bool TROPUSRLoader::GenerateTables(std::string_view configpath)
+{
 	fs::file config(vfs::get(configpath));
 
 	if (!config)
@@ -169,11 +179,22 @@ bool TROPUSRLoader::Generate(std::string_view filepath, std::string_view configp
 		return false;
 	}
 
+	if (!GenerateTablesFromXml(config.to_string()))
+	{
+		trp_log.error("TROPUSRLoader::GenerateTables: Failed to parse file: %s", configpath);
+		return false;
+	}
+
+	return true;
+}
+
+bool TROPUSRLoader::GenerateTablesFromXml(std::string_view xml)
+{
 	trophy_xml_document doc{};
-	pugi::xml_parse_result res = doc.Read(config.to_string());
+	pugi::xml_parse_result res = doc.Read(xml);
 	if (!res)
 	{
-		trp_log.error("TROPUSRLoader::Generate: Failed to read file: %s", filepath);
+		trp_log.error("TROPUSRLoader::GenerateTablesFromXml: Failed to parse XML");
 		return false;
 	}
 
@@ -183,7 +204,7 @@ bool TROPUSRLoader::Generate(std::string_view filepath, std::string_view configp
 	auto trophy_base = doc.GetRoot();
 	if (!trophy_base)
 	{
-		trp_log.error("TROPUSRLoader::Generate: Failed to read file (root is null): %s", filepath);
+		trp_log.error("TROPUSRLoader::GenerateTablesFromXml: Failed to read file (root is null)");
 		return false;
 	}
 
@@ -227,6 +248,61 @@ bool TROPUSRLoader::Generate(std::string_view filepath, std::string_view configp
 	m_header.unk1 = 0x00010000;
 	m_header.tables_count = ::size32(m_tableHeaders);
 	m_header.unk2 = 0;
+
+	return true;
+}
+
+void TROPUSRLoader::MergeUnlockStates(const TROPUSRLoader& old, TROPUSRLoader& fresh)
+{
+	// Keep the unlock state and timestamps of trophies that already existed, matched by trophy id
+	for (auto& entry : fresh.m_table6)
+	{
+		const auto previous = std::find_if(old.m_table6.begin(), old.m_table6.end(), [&entry](const TROPUSREntry6& e)
+		{
+			return e.trophy_id == entry.trophy_id;
+		});
+
+		if (previous != old.m_table6.end())
+		{
+			entry.trophy_state = previous->trophy_state;
+			entry.timestamp1 = previous->timestamp1;
+			entry.timestamp2 = previous->timestamp2;
+		}
+	}
+}
+
+bool TROPUSRLoader::Update(std::string_view filepath, std::string_view configpath)
+{
+	TROPUSRLoader fresh;
+
+	if (!fresh.GenerateTables(configpath))
+	{
+		return false;
+	}
+
+	// Compare the current tables with the ones from the config to avoid rewriting the file on every boot
+	bool config_changed = m_table4.size() != fresh.m_table4.size() || m_table6.size() != fresh.m_table6.size();
+
+	for (usz i = 0; !config_changed && i < m_table4.size(); i++)
+	{
+		config_changed = m_table4[i].trophy_id != fresh.m_table4[i].trophy_id ||
+			m_table4[i].trophy_pid != fresh.m_table4[i].trophy_pid ||
+			m_table4[i].trophy_grade != fresh.m_table4[i].trophy_grade;
+	}
+
+	if (!config_changed)
+	{
+		return true;
+	}
+
+	MergeUnlockStates(*this, fresh);
+
+	m_header = fresh.m_header;
+	m_tableHeaders = std::move(fresh.m_tableHeaders);
+	m_table4 = std::move(fresh.m_table4);
+	m_table6 = std::move(fresh.m_table6);
+
+	trp_log.notice("TROPUSRLoader::Update(): Updated trophy data to %u entries", GetTrophiesCount());
 
 	return Save(filepath);
 }
