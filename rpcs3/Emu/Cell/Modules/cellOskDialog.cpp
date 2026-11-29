@@ -822,11 +822,15 @@ error_code cellOskDialogAbort()
 		return CELL_OK;
 	});
 
-	if (result == CELL_OK)
+	if (result != CELL_OK)
 	{
-		osk->osk_input_result = CELL_OSKDIALOG_INPUT_FIELD_RESULT_ABORT;
-		osk->Close(FAKE_CELL_OSKDIALOG_CLOSE_ABORT);
+		// The dialog was already unloaded: report that instead of pretending the abort succeeded and
+		// emitting an OSKDIALOG_FINISHED event for a dialog that is no longer open.
+		return result;
 	}
+
+	osk->osk_input_result = CELL_OSKDIALOG_INPUT_FIELD_RESULT_ABORT;
+	osk->Close(FAKE_CELL_OSKDIALOG_CLOSE_ABORT);
 
 	g_fxo->get<osk_info>().last_dialog_state = CELL_SYSUTIL_OSKDIALOG_FINISHED;
 
