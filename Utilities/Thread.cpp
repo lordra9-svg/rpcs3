@@ -1552,6 +1552,9 @@ namespace rsx
 // that, so the generic fatal line is skipped to avoid a second, less informative message.
 static atomic_t<bool> s_ppu_unmapped_exec_fault{false};
 
+// Same, for an execute fault into a page that is mapped but not executable and whose recovery failed.
+static atomic_t<bool> s_ppu_nonexec_exec_reported{false};
+
 bool handle_access_violation(u32 addr, bool is_writing, bool is_exec, ucontext_t* context) noexcept
 {
 	g_tls_fault_all++;
@@ -2270,9 +2273,22 @@ bool handle_access_violation(u32 addr, bool is_writing, bool is_exec, ucontext_t
 	{
 		vm_log.notice("\n%s", dump_useful_thread_info());
 
+		// A PPU execute fault into a page that is mapped but not executable, where the recovery above
+		// did not help, is the guest jumping into data. Report it and stop emulation instead of freezing.
+		if (is_exec && cpu && cpu->get_class() == thread_class::ppu)
+		{
+			if (!s_ppu_nonexec_exec_reported.exchange(true))
+			{
+				ppu_log.error("PPU thread tried to execute non-executable memory at 0x%x; stopping emulation", addr);
+				cpu->state += cpu_flag::exit;
+				Emu.Kill();
+				return true;
+			}
+		}
+
 		// If the fault was already reported as an unmapped execute fault, emulation is stopping and the
 		// generic fatal line would only repeat it with less context.
-		if (!s_ppu_unmapped_exec_fault)
+		if (!s_ppu_unmapped_exec_fault && !s_ppu_nonexec_exec_reported)
 		{
 			vm_log.fatal("Access violation %s location 0x%x (%s)", is_writing ? "writing" : (is_exec ? "executing" : "reading"), addr, (is_writing && vm::check_addr(addr)) ? "read-only memory" : "unmapped memory");
 		}
