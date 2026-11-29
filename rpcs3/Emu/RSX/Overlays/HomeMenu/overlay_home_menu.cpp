@@ -20,6 +20,7 @@ namespace rsx
 			: m_main_menu(20, 85, virtual_width - 2 * 20, 540, false, nullptr)
 		{
 			m_allow_input_on_pause = true;
+			m_keyboard_input_enabled = true; // Fallback when the only controller is a USB passthrough device (#15628)
 
 			m_dim_background.set_size(virtual_width, virtual_height);
 			m_dim_background.back_color.a = 0.85f;

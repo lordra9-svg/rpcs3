@@ -145,6 +145,7 @@ namespace rsx
 			, m_extra_btn(120, 30)
 		{
 			m_allow_input_on_pause = true;
+			m_keyboard_input_enabled = true; // Fallback when the only controller is a USB passthrough device (#15628)
 
 			m_dim_background = std::make_unique<overlay_element>();
 			m_dim_background->set_size(virtual_width, virtual_height);

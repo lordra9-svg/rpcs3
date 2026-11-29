@@ -77,6 +77,7 @@ namespace rsx
 
 		recvmessage_dialog::recvmessage_dialog()
 		{
+			m_keyboard_input_enabled = true; // Fallback when the only controller is a USB passthrough device (#15628)
 			m_dim_background = std::make_unique<overlay_element>();
 			m_dim_background->set_size(virtual_width, virtual_height);
 			m_dim_background->back_color.a = 0.5f;

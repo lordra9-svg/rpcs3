@@ -74,6 +74,39 @@ namespace rsx
 		// Singleton instance declaration
 		fontmgr* fontmgr::m_instance = nullptr;
 
+		void user_interface::on_key_pressed(u32 /*led*/, u32 /*mkey*/, u32 key_code, u32 /*out_key_code*/, bool pressed, std::u32string /*key*/)
+		{
+			// Map the common navigation keys to pad buttons so an overlay can be operated from a keyboard when no
+			// emulated pad is available, e.g. when the controller is a USB passthrough device (#15628).
+			// Overlays that handle text input (the OSK) override this function.
+			const bool circle_is_enter = g_cfg.sys.enter_button_assignment == enter_button_assign::circle;
+			const pad_button accept = circle_is_enter ? pad_button::circle : pad_button::cross;
+			const pad_button cancel = circle_is_enter ? pad_button::cross : pad_button::circle;
+
+			pad_button button = pad_button::pad_button_max_enum;
+
+			switch (key_code)
+			{
+			case CELL_KEYC_UP_ARROW:    button = pad_button::dpad_up;    break;
+			case CELL_KEYC_DOWN_ARROW:  button = pad_button::dpad_down;  break;
+			case CELL_KEYC_LEFT_ARROW:  button = pad_button::dpad_left;  break;
+			case CELL_KEYC_RIGHT_ARROW: button = pad_button::dpad_right; break;
+			case CELL_KEYC_ENTER:       button = accept;                 break;
+			case CELL_KEYC_ESCAPE:
+			case CELL_KEYC_BS:          button = cancel;                 break;
+			default: return;
+			}
+
+			if (pressed)
+			{
+				on_button_pressed(button, false);
+			}
+			else
+			{
+				on_button_released(button);
+			}
+		}
+
 		s32 user_interface::run_input_loop(std::function<bool()> check_state)
 		{
 			user_interface::thread_bits_allocator thread_bits_alloc(this);
