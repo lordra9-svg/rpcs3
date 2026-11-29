@@ -207,8 +207,8 @@ static AVX512_ICL_FUNC u32 fragment_constant_slots(__m512i lo, __m512i hi)
 	// We then need to OR bit 3 back into the result
 	const u32 candidateBits = ((matches & 0x66666666u) + 0x66666666u) | matches;
 	// Flow control instructions cannot have a data slot
-	const u32 lo_flow_ctl = _mm512_mask_test_epi32_mask(0x4444, lo, _mm512_set1_epi32(0x800000));
-	const u32 hi_flow_ctl = _mm512_mask_test_epi32_mask(0x4444, hi, _mm512_set1_epi32(0x800000));
+	const u32 lo_flow_ctl = _mm512_mask_test_epi32_mask(0x4444, lo, _mm512_set1_epi32(static_cast<int>(0x80000000u)));
+	const u32 hi_flow_ctl = _mm512_mask_test_epi32_mask(0x4444, hi, _mm512_set1_epi32(static_cast<int>(0x80000000u)));
 	const u32 flowControlBits = (lo_flow_ctl | (hi_flow_ctl << 16u)) << 1u;
 
 	// Returns a value we can use to lookup into the table

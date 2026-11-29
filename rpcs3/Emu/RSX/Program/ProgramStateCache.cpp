@@ -429,7 +429,7 @@ usz fragment_program_utils::get_fragment_program_ucode_size(const void* ptr)
 	{
 		const v128 inst = v128::loadu(instBuffer, instIndex);
 		const bool end = (inst._u32[0] >> 8) & 0x1;
-		const bool is_flow_control = !!(inst._u32[2] & 0x800000);
+		const bool is_flow_control = !!(inst._u32[2] & 0x80000000u);
 
 		if (!is_flow_control && is_any_src_constant(inst))
 		{
@@ -480,7 +480,7 @@ fragment_program_utils::fragment_program_metadata fragment_program_utils::analys
 	{
 		const auto inst = v128::loadu(instBuffer, index);
 		const auto d0 = OPDEST::from_be32(inst._u32[0]);
-		const auto opcode_hi = (inst._u32[2] >> 23u) & 0x1u; // SRC1::from_be32(inst._u32[2]).opcode_hi
+		const auto opcode_hi = (inst._u32[2] >> 31u) & 0x1u; // SRC1::from_be32(inst._u32[2]).opcode_hi (bit 31 of SRC1)
 		const auto opcode = static_cast<rsx::assembler::FP_opcode>(d0.opcode | (opcode_hi << 6));
 
 		switch (opcode)
@@ -563,7 +563,7 @@ usz fragment_program_utils::get_fragment_program_ucode_hash(const RSXFragmentPro
 		acc1 += tmp1;
 
 		// Skip constants
-		if (const auto is_flow_control = !!(inst._u32[2] & 0x800000);
+		if (const auto is_flow_control = !!(inst._u32[2] & 0x80000000u);
 			!is_flow_control && fragment_program_utils::is_any_src_constant(inst))
 		{
 			instIndex++;
@@ -622,7 +622,7 @@ bool fragment_program_compare::operator()(const RSXFragmentProgram& binary1, con
 		}
 
 		// Skip constants
-		if (const auto is_flow_control = !!(inst1._u32[2] & 0x800000);
+		if (const auto is_flow_control = !!(inst1._u32[2] & 0x80000000u);
 			!is_flow_control && fragment_program_utils::is_any_src_constant(inst1))
 		{
 			instIndex++;
