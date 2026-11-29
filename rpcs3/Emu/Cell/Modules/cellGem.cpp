@@ -1897,7 +1897,7 @@ static inline void set_gem_velocity(vm::ptr<CellGemState>& gem_state, ps_move_da
 	}
 }
 
-static inline void pos_to_gem_state(u32 gem_num, gem_config::gem_controller& controller, vm::ptr<CellGemState>& gem_state, f32 x_pos, f32 y_pos, ps_move_data& move_data)
+static inline void pos_to_gem_state(u32 gem_num, gem_config::gem_controller& controller, vm::ptr<CellGemState>& gem_state, f32 x_pos, f32 y_pos, ps_move_data& move_data, bool update_visuals = true)
 {
 	const auto& shared_data = g_fxo->get<gem_camera_shared>();
 
@@ -1970,14 +1970,18 @@ static inline void pos_to_gem_state(u32 gem_num, gem_config::gem_controller& con
 		controller.radius_valid = x_pos > 0.0f && x_pos < 1.0f && y_pos > 0.0f && y_pos < 1.0f;
 	}
 
-	if (g_cfg.io.show_move_cursor)
+	// The inertial-state refresh only needs the velocity update above, not the visual side effects
+	if (update_visuals)
 	{
-		draw_overlay_cursor(gem_num, controller, x_pos, y_pos);
-	}
+		if (g_cfg.io.show_move_cursor)
+		{
+			draw_overlay_cursor(gem_num, controller, x_pos, y_pos);
+		}
 
-	if (g_cfg.io.paint_move_spheres)
-	{
-		::at32(gem::positions, gem_num).set_position(image_x, image_y);
+		if (g_cfg.io.paint_move_spheres)
+		{
+			::at32(gem::positions, gem_num).set_position(image_x, image_y);
+		}
 	}
 }
 
@@ -2768,7 +2772,7 @@ static bool mouse_input_to_pad(u32 mouse_no, be_t<u16>& digital_buttons, be_t<u1
 }
 
 template <typename T>
-static void mouse_pos_to_gem_state(u32 mouse_no, gem_config::gem_controller& controller, T& gem_state)
+static void mouse_pos_to_gem_state(u32 mouse_no, gem_config::gem_controller& controller, T& gem_state, bool update_visuals = true)
 {
 	if (!gem_state || !is_input_allowed() || input::g_pads_intercepted) // Let's intercept the PS Move just like a pad
 	{
@@ -2792,7 +2796,7 @@ static void mouse_pos_to_gem_state(u32 mouse_no, gem_config::gem_controller& con
 	if constexpr (std::is_same_v<T, vm::ptr<CellGemState>>)
 	{
 		ps_move_data& move_data = ::at32(g_fxo->get<gem_config>().fake_move_data, mouse_no);
-		pos_to_gem_state(mouse_no, controller, gem_state, mouse.x_pos, mouse.y_pos, move_data);
+		pos_to_gem_state(mouse_no, controller, gem_state, mouse.x_pos, mouse.y_pos, move_data, update_visuals);
 	}
 	else if constexpr (std::is_same_v<T, vm::ptr<CellGemImageState>>)
 	{
@@ -3454,6 +3458,11 @@ error_code cellGemGetInertialState(u32 gem_num, u32 state_flag, u64 timestamp, v
 		case move_handler::raw_mouse:
 		{
 			mouse_input_to_pad(gem_num, inertial_state->pad.digitalbuttons, inertial_state->pad.analog_T);
+
+			// Keep the position-based velocity/acceleration up to date even if the title never calls GetState.
+			// The refresh state and visuals are discarded; only fake_move_data is updated.
+			vm::ptr<CellGemState> refresh_state = vm::var<CellGemState>{};
+			mouse_pos_to_gem_state(gem_num, gem.controllers[gem_num], refresh_state, false);
 
 			// The mouse has no IMU. Convert the position-based acceleration tracking into an accelerometer
 			// signal so that shaking the mouse is visible to titles polling the inertial state (#7375).
