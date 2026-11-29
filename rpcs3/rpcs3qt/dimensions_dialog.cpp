@@ -723,13 +723,21 @@ void dimensions_dialog::move_figure(u8 pad, u8 index)
 	g_dimensionstoypad.temp_remove(index);
 	if (move_dlg.exec() == Accepted)
 	{
-		g_dimensionstoypad.move_figure(move_dlg.get_new_pad(), move_dlg.get_new_index(), pad, index);
-		if (index != move_dlg.get_new_index())
+		const u8 new_index = move_dlg.get_new_index();
+		g_dimensionstoypad.move_figure(move_dlg.get_new_pad(), new_index, pad, index);
+		if (index != new_index)
 		{
-			figure_slots[move_dlg.get_new_index()] = figure_slots[index];
-			m_edit_figures[move_dlg.get_new_index()]->setText(m_edit_figures[index]->text());
-			figure_slots[index] = std::nullopt;
-			m_edit_figures[index]->setText(tr("None"));
+			// Swap the slot bookkeeping as well, so a displaced figure is not forgotten by the dialog (#15903)
+			const auto source_slot = figure_slots[index];
+			const QString source_text = m_edit_figures[index]->text();
+			const auto destination_slot = figure_slots[new_index];
+			const QString destination_text = m_edit_figures[new_index]->text();
+
+			figure_slots[new_index] = source_slot;
+			m_edit_figures[new_index]->setText(source_text);
+
+			figure_slots[index] = destination_slot;
+			m_edit_figures[index]->setText(destination_slot ? destination_text : tr("None"));
 		}
 	}
 	else

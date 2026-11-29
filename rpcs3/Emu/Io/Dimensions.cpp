@@ -478,9 +478,29 @@ bool dimensions_toypad::move_figure(u8 pad, u8 index, u8 old_pad, u8 old_index)
 
 	std::lock_guard lock(m_dimensions_mutex);
 
-	// When moving figures between spaces on the toypad, remove any figure from the space they are moving to,
-	// then remove them from their current space, then load them to the space they are moving to
-	remove_figure(pad, index, true, false);
+	// If the destination slot is occupied, the figure in it is swapped into the vacated slot instead of being
+	// removed. Its data and file are kept alive across the removal so it can be loaded again afterwards (#15903).
+	dimensions_figure& destination = get_figure_by_index(index);
+	const bool destination_occupied = destination.index != 255;
+	std::array<u8, 0x2D * 0x04> destination_data{};
+	fs::file destination_file;
+
+	if (destination_occupied)
+	{
+		destination_data = destination.data;
+		destination_file = std::move(destination.dim_file);
+
+		// Report the displaced figure as removed, but do not close its file (remove_figure would)
+		std::array<u8, 32> figure_change_response = {0x56, 0x0b, destination.pad, 0x00, destination.index, 0x01,
+			destination.data[0], destination.data[1], destination.data[2],
+			destination.data[4], destination.data[5], destination.data[6], destination.data[7]};
+		figure_change_response[13] = generate_checksum(figure_change_response, 13);
+		m_figure_added_removed_responses.push(std::move(figure_change_response));
+
+		destination.index = 255;
+		destination.pad = 255;
+		destination.id = 0;
+	}
 
 	dimensions_figure& figure = get_figure_by_index(old_index);
 	const std::array<u8, 0x2D * 0x04> data = figure.data;
@@ -489,6 +509,12 @@ bool dimensions_toypad::move_figure(u8 pad, u8 index, u8 old_pad, u8 old_index)
 	remove_figure(old_pad, old_index, false, false);
 
 	load_figure(data, std::move(in_file), pad, index, false);
+
+	if (destination_occupied)
+	{
+		// Put the displaced figure into the slot the moved figure came from
+		load_figure(destination_data, std::move(destination_file), old_pad, old_index, false);
+	}
 
 	return true;
 }
