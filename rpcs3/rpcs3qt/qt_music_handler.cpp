@@ -126,7 +126,7 @@ void qt_music_handler::play(const std::string& path, bool automatic)
 {
 	std::lock_guard lock(m_mutex);
 
-	Emu.BlockingCallFromMainThread([&path, this]()
+	Emu.BlockingCallFromMainThread([&path, this, automatic]()
 	{
 		if (!fs::is_file(path))
 		{
@@ -137,6 +137,11 @@ void qt_music_handler::play(const std::string& path, bool automatic)
 		{
 			m_path = path;
 			m_media_player->setSource(QUrl::fromLocalFile(QString::fromStdString(path)));
+		}
+		else if (automatic)
+		{
+			// Automatic advance to the same track (REPEAT1): restart it from the beginning
+			m_media_player->setPosition(0);
 		}
 
 		music_log.notice("Playing music: '%s'", path);

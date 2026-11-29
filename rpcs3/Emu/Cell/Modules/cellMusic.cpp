@@ -127,7 +127,13 @@ public:
 				}
 
 				// Play the next song
-				if (const error_code error = set_playback_command(CELL_MUSIC_PB_CMD_NEXT_TRACK))
+				const error_code error = set_playback_command(CELL_MUSIC_PB_CMD_NEXT_TRACK);
+
+				if (error == static_cast<s32>(CELL_MUSIC_ERROR_NO_MORE_CONTENT))
+				{
+					cellMusic.notice("Finished playing the playlist");
+				}
+				else if (error)
 				{
 					cellMusic.error("Failed to play next track. error=0x%x", +error);
 				}
@@ -195,8 +201,9 @@ public:
 				// Handle auto-play of the next track in the current playlist.
 				if (command == CELL_MUSIC_PB_CMD_NEXT_TRACK)
 				{
-					// We only auto-play the next song if we are in list mode and the music is playing.
-					if (current_selection_context.content_type != CELL_SEARCH_CONTENTTYPE_MUSICLIST || handler->get_state() != CELL_MUSIC_PB_STATUS_PLAY)
+					// We only auto-play the next song while the music is playing. The selection context decides what
+					// "next" means from its repeat mode, including REPEAT1 for a single-track MUSIC context (#13679).
+					if (handler->get_state() != CELL_MUSIC_PB_STATUS_PLAY)
 					{
 						return CELL_OK;
 					}
