@@ -977,14 +977,40 @@ error_code cellSysutilGameDataAssignVmc()
 
 error_code cellSysutilGameDataExit(u32 unk)
 {
-	cellSysutil.todo("cellSysutilGameDataExit(unk=%d)", unk);
+	cellSysutil.warning("cellSysutilGameDataExit(unk=%d)", unk);
 
 	if (unk > 4)
 	{
 		return CELL_GAMEDATA_ERROR_PARAM;
 	}
 
-	return CELL_OK;
+	switch (unk)
+	{
+	case 0: // cellSysutilGameExit_I: return to the system menu (exit the game)
+	case 1: // cellSysutilGamePowerOff_I: power off
+	{
+		// RPCS3 has no system menu to return to, so ending emulation is the equivalent. Do it on the
+		// main thread like _sys_process_exit does.
+		Emu.CallFromMainThread([]
+		{
+			cellSysutil.success("cellSysutilGameDataExit: stopping emulation");
+			Emu.Kill();
+		});
+
+		return CELL_OK;
+	}
+	case 4: // cellSysutilGameReboot_I
+	{
+		// Rebooting the game needs the reboot path rather than a plain stop.
+		cellSysutil.todo("cellSysutilGameDataExit(unk=4): game reboot is not implemented");
+		return CELL_OK;
+	}
+	default:
+	{
+		cellSysutil.todo("cellSysutilGameDataExit(unk=%d): unknown request", unk);
+		return CELL_OK;
+	}
+	}
 }
 
 error_code cellSysutilGameExit_I()
