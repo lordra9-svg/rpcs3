@@ -1548,6 +1548,10 @@ namespace rsx
 	extern std::function<bool(u32 addr, bool is_writing)> g_access_violation_handler;
 }
 
+// Set once a PPU execute fault into unmapped memory has been reported; emulation is stopping after
+// that, so the generic fatal line is skipped to avoid a second, less informative message.
+static atomic_t<bool> s_ppu_unmapped_exec_fault{false};
+
 bool handle_access_violation(u32 addr, bool is_writing, bool is_exec, ucontext_t* context) noexcept
 {
 	g_tls_fault_all++;
@@ -1963,6 +1967,22 @@ bool handle_access_violation(u32 addr, bool is_writing, bool is_exec, ucontext_t
 		return true;
 	}
 
+	// A PPU execute fault at an address that is not mapped at all means the guest branched into
+	// nowhere (for example a malformed module calling through a null function pointer). Report that
+	// as such and stop emulation, instead of recovering the page and freezing later without context.
+	// Mapped-but-not-executable pages keep the existing recovery path.
+	if (is_exec && cpu && cpu->get_class() == thread_class::ppu && !vm::check_addr(addr))
+	{
+		// The JIT re-executes the faulting instruction, so only the first fault is acted on.
+		if (!s_ppu_unmapped_exec_fault.exchange(true))
+		{
+			ppu_log.error("PPU thread tried to execute unmapped memory at 0x%x (likely a malformed module); stopping emulation", addr);
+			cpu->state += cpu_flag::exit;
+			Emu.Kill();
+			return true;
+		}
+	}
+
 	// Hack: allocate memory in case the emulator is stopping
 	const auto hack_alloc = [&]()
 	{
@@ -2249,7 +2269,13 @@ bool handle_access_violation(u32 addr, bool is_writing, bool is_exec, ucontext_t
 	if (g_tls_access_violation_recovered != addr)
 	{
 		vm_log.notice("\n%s", dump_useful_thread_info());
-		vm_log.fatal("Access violation %s location 0x%x (%s)", is_writing ? "writing" : (is_exec ? "executing" : "reading"), addr, (is_writing && vm::check_addr(addr)) ? "read-only memory" : "unmapped memory");
+
+		// If the fault was already reported as an unmapped execute fault, emulation is stopping and the
+		// generic fatal line would only repeat it with less context.
+		if (!s_ppu_unmapped_exec_fault)
+		{
+			vm_log.fatal("Access violation %s location 0x%x (%s)", is_writing ? "writing" : (is_exec ? "executing" : "reading"), addr, (is_writing && vm::check_addr(addr)) ? "read-only memory" : "unmapped memory");
+		}
 	}
 
 	while (Emu.IsPausedOrReady())
