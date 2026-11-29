@@ -126,6 +126,88 @@ struct savedata_manager
 	semaphore<> mutex;
 	atomic_t<bool> enable_overlay{false};
 	atomic_t<s32> last_cbresult_error_dialog{0}; // CBRESULT errors are negative
+
+	// Lock ownership diagnostics. The semaphore is held for the whole duration of a transaction, including
+	// blocking guest callbacks, so a guest thread that exits mid-transaction can strand it and every later
+	// call returns CELL_SAVEDATA_ERROR_BUSY (#14261). Recording the owner and the acquire/release counters lets
+	// the next caller report who is holding it and whether that thread still exists.
+	atomic_t<u32> lock_owner{0};
+	atomic_t<u32> lock_acquires{0};
+	atomic_t<u32> lock_releases{0};
+	atomic_t<u64> lock_acquired_at{0};
+
+	bool try_lock(ppu_thread& ppu)
+	{
+		if (!mutex.try_lock())
+		{
+			return false;
+		}
+
+		lock_owner = ppu.id;
+		lock_acquired_at = get_guest_system_time();
+		lock_acquires++;
+		return true;
+	}
+
+	void unlock()
+	{
+		lock_releases++;
+		mutex.unlock();
+		lock_owner = 0;
+	}
+
+	void report_busy(u32 requester)
+	{
+		const u32 owner = lock_owner;
+		const u64 acquired_at = lock_acquired_at;
+		const u64 now = get_guest_system_time();
+		const u64 held_us = now >= acquired_at ? now - acquired_at : 0;
+
+		if (!owner)
+		{
+			cellSaveData.warning("savedata_manager: mutex is busy without a recorded owner (acquires=%u, releases=%u, requester=PPU[0x%x])",
+				lock_acquires.load(), lock_releases.load(), requester);
+			return;
+		}
+
+		const bool owner_alive = idm::check<named_thread<ppu_thread>>(owner, [](named_thread<ppu_thread>&){}) != nullptr;
+
+		if (!owner_alive)
+		{
+			cellSaveData.error("savedata_manager: mutex is stuck: owner PPU[0x%x] acquired it %llu us ago and no longer exists (acquires=%u, releases=%u, requester=PPU[0x%x])",
+				owner, held_us, lock_acquires.load(), lock_releases.load(), requester);
+			return;
+		}
+
+		cellSaveData.warning("savedata_manager: mutex is busy: owner PPU[0x%x] has held it for %llu us (acquires=%u, releases=%u, requester=PPU[0x%x])",
+			owner, held_us, lock_acquires.load(), lock_releases.load(), requester);
+	}
+};
+
+// Acquires savedata_manager::mutex and records the owning PPU thread for diagnostics
+struct savedata_lock
+{
+	savedata_manager& manager;
+	bool locked = false;
+
+	savedata_lock(savedata_manager& manager, ppu_thread& ppu)
+		: manager(manager)
+		, locked(manager.try_lock(ppu))
+	{
+	}
+
+	~savedata_lock()
+	{
+		if (locked)
+		{
+			manager.unlock();
+		}
+	}
+
+	explicit operator bool() const
+	{
+		return locked;
+	}
 };
 
 s32 show_save_data_list(const std::string& base_dir, std::vector<SaveDataEntry>& save_entries, s32 focused, u32 op, vm::ptr<CellSaveDataListSet> listSet, bool enable_overlay)
@@ -337,10 +419,12 @@ static error_code select_and_delete(ppu_thread& ppu)
 		return {};
 	}
 
-	std::unique_lock lock(g_fxo->get<savedata_manager>().mutex, std::try_to_lock);
+	auto& manager = g_fxo->get<savedata_manager>();
+	savedata_lock lock(manager, ppu);
 
 	if (!lock)
 	{
+		manager.report_busy(ppu.id);
 		return CELL_SAVEDATA_ERROR_BUSY;
 	}
 
@@ -792,10 +876,12 @@ static NEVER_INLINE error_code savedata_op(ppu_thread& ppu, u32 operation, u32 v
 		return {};
 	}
 
-	std::unique_lock lock(g_fxo->get<savedata_manager>().mutex, std::try_to_lock);
+	auto& manager = g_fxo->get<savedata_manager>();
+	savedata_lock lock(manager, ppu);
 
 	if (!lock)
 	{
+		manager.report_busy(ppu.id);
 		return CELL_SAVEDATA_ERROR_BUSY;
 	}
 
