@@ -3343,6 +3343,15 @@ auto BCLR()
 
 	const u32 old_cia = ppu.cia;
 
+	if (ctr_ok && cond_ok && target == 0)
+	{
+		// A return to 0 is what a zeroed function descriptor or link register produces. Report it
+		// here: otherwise the interpreter fetches an instruction from guest address 0 first, which
+		// faults on unmapped memory and never reaches the exec-table sentinel.
+		ppu_log.error("PPU: return to 0x0 from 0x%x: uninitialised function descriptor (lr=0x%x)", ppu.cia, ppu.lr);
+		fmt::throw_exception("Return to 0x0 from 0x%x: uninitialised function descriptor (lr=0x%x)", ppu.cia, ppu.lr);
+	}
+
 	if (ctr_ok && cond_ok)
 	{
 		ppu_record_call<Flags...>(ppu, target, op, true);
@@ -3484,6 +3493,16 @@ auto BCCTR()
 	if (op.bo & 0x10 || ppu.cr[op.bi] == ((op.bo & 0x8) != 0))
 	{
 		const u32 target = static_cast<u32>(ppu.ctr) & ~3;
+
+		// An indirect branch to 0 is what an uninitialised function descriptor looks like: the
+		// dispatcher loaded a zero code address and branched through it. Name it here instead of
+		// letting the generic execute-fault path report a bare null jump later.
+		if (target == 0)
+		{
+			ppu_log.error("PPU: indirect branch to 0x0 from 0x%x: uninitialised function descriptor (lr=0x%x)", ppu.cia, ppu.lr);
+			fmt::throw_exception("Indirect branch to 0x0 from 0x%x: uninitialised function descriptor (lr=0x%x)", ppu.cia, ppu.lr);
+		}
+
 		ppu_record_call<Flags...>(ppu, target, op, true);
 		ppu.cia = target;
 	}

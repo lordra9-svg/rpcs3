@@ -503,6 +503,15 @@ static ppu_intrp_func ppu_ret = {[](ppu_thread& ppu, ppu_opcode_t, be_t<u32>* th
 	return;
 }};
 
+// Interpreter-signature sentinel for execution at address 0: the interpreter dispatches through the
+// same exec table it uses for instruction handlers, so the LLVM GHC stub must not be installed there
+// when the interpreter decoder is active (it reads the thread from rbp/x20).
+[[noreturn]] static void ppu_null_indirect(ppu_thread& ppu, ppu_opcode_t, be_t<u32>*, ppu_intrp_func*)
+{
+	ppu_log.error("PPU: execution at 0x0: uninitialised function descriptor (lr=0x%x)", ppu.lr);
+	fmt::throw_exception("Execution at 0x0: uninitialised function descriptor (lr=0x%x)", ppu.lr);
+}
+
 static void ppu_fallback(ppu_thread& ppu, ppu_opcode_t op, be_t<u32>* this_op, ppu_intrp_func* next_fn)
 {
 	const auto _pc = vm::get_addr(this_op);
@@ -515,6 +524,12 @@ static void ppu_fallback(ppu_thread& ppu, ppu_opcode_t op, be_t<u32>* this_op, p
 void ppu_recompiler_fallback(ppu_thread& ppu)
 {
 	perf_meter<"PPUFALL1"_u64> perf0;
+
+	if (ppu.cia == 0)
+	{
+		ppu_log.error("PPU: indirect branch to 0x0: uninitialised function descriptor (lr=0x%x)", ppu.lr);
+		fmt::throw_exception("Indirect branch to 0x0: uninitialised function descriptor (lr=0x%x)", ppu.lr);
+	}
 
 	if (g_cfg.core.ppu_debug)
 	{
@@ -2506,6 +2521,33 @@ extern thread_local std::string(*g_tls_log_prefix)();
 
 void ppu_thread::cpu_task()
 {
+	// The exec-table slot for guest address 0 is normally unmapped, so an indirect branch to 0 faults
+	// on the table load itself (see the gdb capture in 19411-analysis.md). Commit that page and point
+	// the slot at the GHC-convention fallback stub, which is the ABI the JIT calls with, so the branch
+	// reaches named code instead of faulting.
+	static std::once_flag s_null_slot_once;
+
+	std::call_once(s_null_slot_once, []()
+	{
+		utils::memory_commit(ppu_ptr(0), u64{0x10000} * 2, utils::protection::rw);
+
+		// The table holds GHC-convention JIT functions under the LLVM decoder and interpreter
+		// instruction handlers otherwise, so the sentinel has to match the active ABI. The same
+		// distinction is made where ppu_register_range installs its own stub.
+		if (g_cfg.core.ppu_decoder == ppu_decoder_type::llvm)
+		{
+			write_to_ptr_unsafe<ppu_intrp_func_t>(ppu_ptr(0), reinterpret_cast<ppu_intrp_func_t>(+ppu_recompiler_fallback_ghc));
+		}
+		else
+		{
+			write_to_ptr_unsafe<ppu_intrp_func_t>(ppu_ptr(0), ppu_null_indirect);
+		}
+
+		// The indirect-call sequence also reads the segment table for the target address; its first
+		// page is unmapped as well, which becomes the next fault once the function slot is mapped.
+		utils::memory_commit(vm::g_exec_addr + vm::g_exec_addr_seg_offset, 0x1000, utils::protection::rw);
+	});
+
 	std::fesetround(FE_TONEAREST);
 
 	if (g_cfg.core.set_daz_and_ftz)
