@@ -4458,8 +4458,8 @@ error_code sceNpManagerGetEntitlementById(vm::cptr<char> entId, vm::ptr<SceNpEnt
 
 error_code sceNpManagerGetSigninId(vm::ptr<void> signInId)
 {
-	sceNp.todo("sceNpManagerGetSigninId(signInId==*0x%x)", signInId);
-	
+	sceNp.warning("sceNpManagerGetSigninId(signInId=*0x%x)", signInId);
+
 	auto& nph = g_fxo->get<named_thread<np::np_handler>>();
 
 	if (!nph.is_NP_init)
@@ -4473,6 +4473,23 @@ error_code sceNpManagerGetSigninId(vm::ptr<void> signInId)
 	}
 
 	std::memset(signInId.get_ptr(), 0, 64); // signInId seems to be a 64 byte thing
+
+	if (nph.get_psn_status() == SCE_NP_MANAGER_STATUS_OFFLINE)
+	{
+		return not_an_error(SCE_NP_ERROR_OFFLINE);
+	}
+
+	if (nph.get_psn_status() != SCE_NP_MANAGER_STATUS_ONLINE)
+	{
+		return SCE_NP_ERROR_INVALID_STATE;
+	}
+
+	// On hardware this is the PSN account's email address. RPCN has no email, so report a synthetic one
+	// derived from the online name: titles such as BF1943 parse the value and crash on an empty buffer.
+	std::string sign_in_id = nph.get_online_name().data;
+	sign_in_id += "@rpcs3.invalid";
+
+	std::memcpy(signInId.get_ptr(), sign_in_id.data(), std::min<usz>(sign_in_id.size(), 63));
 
 	return CELL_OK;
 }
